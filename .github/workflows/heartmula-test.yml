@@ -1,0 +1,74 @@
+name: HeartMuLa Runtime Test
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  heartmula:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk and setup Python 3.10
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc || true
+          df -h /
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install HeartMuLa
+        run: |
+          git clone --depth 1 https://github.com/HeartMuLa/heartlib.git
+          python -m pip install -U pip huggingface_hub
+          python -m pip install -e ./heartlib
+          python -m pip install torchcodec
+
+      - name: Download checkpoints
+        run: |
+          mkdir -p ckpt
+          python - <<'PY'
+          from huggingface_hub import snapshot_download
+          print('GEN CONFIG')
+          snapshot_download('HeartMuLa/HeartMuLaGen', local_dir='./ckpt')
+          print('MULA 3B')
+          snapshot_download('HeartMuLa/HeartMuLa-oss-3B-happy-new-year', local_dir='./ckpt/HeartMuLa-oss-3B')
+          print('CODEC')
+          snapshot_download('HeartMuLa/HeartCodec-oss-20260123', local_dir='./ckpt/HeartCodec-oss')
+          PY
+          du -sh ckpt
+          df -h /
+
+      - name: Generate 10 second CPU lazy-load test
+        run: |
+          set -o pipefail
+          mkdir -p output
+          cat > heartlib/assets/lyrics-test.txt <<'TXT'
+          [Instrumental]
+          TXT
+          cat > heartlib/assets/tags-test.txt <<'TXT'
+          tech-house,house,instrumental,club,energetic,modern,electronic,bass,percussion,synthesizer
+          TXT
+          /usr/bin/time -v python heartlib/examples/run_music_generation.py \
+            --model_path=./ckpt \
+            --version=3B \
+            --lyrics=heartlib/assets/lyrics-test.txt \
+            --tags=heartlib/assets/tags-test.txt \
+            --save_path=output/heartmula-test.mp3 \
+            --max_audio_length_ms=10000 \
+            --mula_device=cpu --codec_device=cpu \
+            --mula_dtype=bf16 --codec_dtype=fp32 \
+            --lazy_load=true 2>&1 | tee output/heartmula.log
+          test -s output/heartmula-test.mp3
+          ls -lh output
+
+      - name: Upload result/log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: heartmula-runtime-test-fixed
+          path: output/
+          if-no-files-found: warn
+          retention-days: 1

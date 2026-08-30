@@ -1,0 +1,21 @@
+name: Demucs Weight Fetch
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  fetch-weight:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download htdemucs weight
+        run: |
+          curl -L --fail --retry 3 \
+            https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th \
+            -o 955717e8-8726e21a.th
+          ls -lh 955717e8-8726e21a.th
+      - uses: actions/upload-artifact@v4
+        with:
+          name: htdemucs-weight
+          path: 955717e8-8726e21a.th
+          retention-days: 1
