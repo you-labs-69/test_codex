@@ -1,0 +1,78 @@
+name: ACE Step Runtime Test
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  generate:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout test repo
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cmake build-essential pkg-config libopenblas-dev libssl-dev ffmpeg python3-pip
+
+      - name: Clone and build ACE-Step native CPU
+        run: |
+          git clone --recursive --depth 1 https://github.com/ServeurpersoCom/acestep.cpp.git
+          cmake -S acestep.cpp -B acestep.cpp/build -DGGML_BLAS=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build acestep.cpp/build --config Release -j2
+          ./acestep.cpp/build/ace-synth --help | head -40 || true
+
+      - name: Download lightweight GGUF models
+        run: |
+          python3 -m pip install --upgrade huggingface_hub
+          mkdir -p acestep.cpp/models
+          python3 - <<'PY'
+          from huggingface_hub import hf_hub_download
+          repo = 'Serveurperso/ACE-Step-1.5-GGUF'
+          files = [
+              'Qwen3-Embedding-0.6B-Q8_0.gguf',
+              'acestep-v15-turbo-Q4_K_M.gguf',
+              'vae-BF16.gguf',
+          ]
+          for fn in files:
+              print('DOWNLOADING', fn, flush=True)
+              p = hf_hub_download(repo_id=repo, filename=fn, local_dir='acestep.cpp/models')
+              print('READY', p, flush=True)
+          PY
+          ls -lh acestep.cpp/models
+
+      - name: Generate 133 BPM instrumental test
+        run: |
+          cat > acestep.cpp/request.json <<'JSON'
+          {
+            "synth_model": "acestep-v15-turbo-Q4_K_M.gguf",
+            "caption": "High-energy modern 2026 tech house instrumental at 133 BPM. Rolling punchy elastic bassline is the main hook. Crisp dry club kick and clap, tight shuffled hats, micro percussion, short expensive processed chord stabs with subtle internal timbre movement, filtered piano ghost texture far behind the groove, granular ear candy, controlled metallic ride energy, subtle French-touch color. Modern warehouse and Ibiza club production, polished commercial mix, dynamic two-drop feel. No vocals. No retro synthwave. No horror mood. No flute. No long pads. No old-school cheesy melody. No tonal downlifters.",
+            "lyrics": "[Instrumental]",
+            "bpm": 133,
+            "duration": 10,
+            "keyscale": "A minor",
+            "timesignature": "4",
+            "vocal_language": "en",
+            "inference_steps": 8,
+            "guidance_scale": 1.0,
+            "shift": 3.0,
+            "seed": 260830
+          }
+          JSON
+          cd acestep.cpp
+          /usr/bin/time -v ./build/ace-synth --models ./models --request ./request.json 2>&1 | tee ace-synth.log
+          echo '--- AUDIO OUTPUTS ---'
+          find . -maxdepth 3 -type f \( -name '*.mp3' -o -name '*.wav' \) -print -exec ls -lh {} \;
+          mkdir -p "$GITHUB_WORKSPACE/output"
+          find . -maxdepth 3 -type f \( -name '*.mp3' -o -name '*.wav' \) -exec cp -v {} "$GITHUB_WORKSPACE/output/" \;
+          cp request.json ace-synth.log "$GITHUB_WORKSPACE/output/"
+
+      - name: Upload generated audio
+        uses: actions/upload-artifact@v4
+        with:
+          name: ace-step-133-test
+          path: output/
+          if-no-files-found: error
+          retention-days: 1
