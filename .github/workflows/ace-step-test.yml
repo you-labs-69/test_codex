@@ -22,7 +22,6 @@ jobs:
           git clone --recursive --depth 1 https://github.com/ServeurpersoCom/acestep.cpp.git
           cmake -S acestep.cpp -B acestep.cpp/build -DGGML_BLAS=ON -DCMAKE_BUILD_TYPE=Release
           cmake --build acestep.cpp/build --config Release -j2
-          ./acestep.cpp/build/ace-synth --help | head -40 || true
 
       - name: Download lightweight GGUF models
         run: |
@@ -31,48 +30,53 @@ jobs:
           python3 - <<'PY'
           from huggingface_hub import hf_hub_download
           repo = 'Serveurperso/ACE-Step-1.5-GGUF'
-          files = [
+          for fn in [
               'Qwen3-Embedding-0.6B-Q8_0.gguf',
               'acestep-v15-turbo-Q4_K_M.gguf',
               'vae-BF16.gguf',
-          ]
-          for fn in files:
+          ]:
               print('DOWNLOADING', fn, flush=True)
-              p = hf_hub_download(repo_id=repo, filename=fn, local_dir='acestep.cpp/models')
-              print('READY', p, flush=True)
+              print(hf_hub_download(repo_id=repo, filename=fn, local_dir='acestep.cpp/models'), flush=True)
           PY
           ls -lh acestep.cpp/models
 
-      - name: Generate 133 BPM instrumental test
+      - name: Generate three 133 BPM candidates
         run: |
-          cat > acestep.cpp/request.json <<'JSON'
+          mkdir -p "$GITHUB_WORKSPACE/output"
+          cd acestep.cpp
+          for SEED in 260831 260832 260833; do
+            cat > "request-${SEED}.json" <<JSON
           {
             "synth_model": "acestep-v15-turbo-Q4_K_M.gguf",
-            "caption": "High-energy modern 2026 tech house instrumental at 133 BPM. Rolling punchy elastic bassline is the main hook. Crisp dry club kick and clap, tight shuffled hats, micro percussion, short expensive processed chord stabs with subtle internal timbre movement, filtered piano ghost texture far behind the groove, granular ear candy, controlled metallic ride energy, subtle French-touch color. Modern warehouse and Ibiza club production, polished commercial mix, dynamic two-drop feel. No vocals. No retro synthwave. No horror mood. No flute. No long pads. No old-school cheesy melody. No tonal downlifters.",
+            "caption": "Cutting-edge 2026 tech house / modern house instrumental at exactly 133 BPM. Club-first, sexy and energetic, not dark or cinematic. The rolling elastic bass groove is the unforgettable hook: punchy, syncopated, physical and modern. Crisp expensive dry kick and clap, shuffled hats, tiny organic percussion, short processed chord stabs around 70-140 ms with evolving transient/filter texture inside each hit, subtle filtered piano ghosts far behind the groove, granular micro-details and reverse fragments, controlled ride/cymbal lift in the high end, understated French-touch warmth and saturation. Constant micro-variation and professional sound design without clutter. Strong build and explosive drop energy. No vocals, no flute, no synthwave, no horror, no retro 80s, no cheesy EDM lead, no long pads, no old-fashioned melody, no tonal downlifter.",
             "lyrics": "[Instrumental]",
             "bpm": 133,
-            "duration": 10,
+            "duration": 24,
             "keyscale": "A minor",
             "timesignature": "4",
             "vocal_language": "en",
             "inference_steps": 8,
             "guidance_scale": 1.0,
             "shift": 3.0,
-            "seed": 260830
+            "seed": ${SEED}
           }
           JSON
-          cd acestep.cpp
-          /usr/bin/time -v ./build/ace-synth --models ./models --request ./request.json 2>&1 | tee ace-synth.log
-          echo '--- AUDIO OUTPUTS ---'
-          find . -maxdepth 3 -type f \( -name '*.mp3' -o -name '*.wav' \) -print -exec ls -lh {} \;
-          mkdir -p "$GITHUB_WORKSPACE/output"
-          find . -maxdepth 3 -type f \( -name '*.mp3' -o -name '*.wav' \) -exec cp -v {} "$GITHUB_WORKSPACE/output/" \;
-          cp request.json ace-synth.log "$GITHUB_WORKSPACE/output/"
+            echo "=== GENERATING SEED ${SEED} ==="
+            /usr/bin/time -v ./build/ace-synth --models ./models --request "request-${SEED}.json" 2>&1 | tee "ace-synth-${SEED}.log"
+            OUT=$(find . -maxdepth 1 -type f -name "request-${SEED}*.mp3" | head -1)
+            if [ -z "$OUT" ]; then
+              OUT=$(find . -maxdepth 1 -type f -name '*.mp3' -printf '%T@ %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
+            fi
+            test -n "$OUT"
+            cp -v "$OUT" "$GITHUB_WORKSPACE/output/ACE_133_SEED_${SEED}.mp3"
+            cp "request-${SEED}.json" "ace-synth-${SEED}.log" "$GITHUB_WORKSPACE/output/"
+          done
+          ls -lh "$GITHUB_WORKSPACE/output"
 
       - name: Upload generated audio
         uses: actions/upload-artifact@v4
         with:
-          name: ace-step-133-test
+          name: ace-step-133-candidates
           path: output/
           if-no-files-found: error
           retention-days: 1
