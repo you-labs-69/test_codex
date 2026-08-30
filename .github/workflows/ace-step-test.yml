@@ -9,15 +9,14 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
-      - name: Checkout test repo
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Install build dependencies
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq cmake build-essential pkg-config libopenblas-dev libssl-dev ffmpeg python3-pip
 
-      - name: Clone and build ACE-Step native CPU
+      - name: Build ACE-Step native CPU
         run: |
           git clone --recursive --depth 1 https://github.com/ServeurpersoCom/acestep.cpp.git
           cmake -S acestep.cpp -B acestep.cpp/build -DGGML_BLAS=ON -DCMAKE_BUILD_TYPE=Release
@@ -29,52 +28,45 @@ jobs:
           mkdir -p acestep.cpp/models
           python3 - <<'PY'
           from huggingface_hub import hf_hub_download
-          repo = 'Serveurperso/ACE-Step-1.5-GGUF'
-          for fn in [
-              'Qwen3-Embedding-0.6B-Q8_0.gguf',
-              'acestep-v15-turbo-Q4_K_M.gguf',
-              'vae-BF16.gguf',
-          ]:
-              print('DOWNLOADING', fn, flush=True)
+          repo='Serveurperso/ACE-Step-1.5-GGUF'
+          for fn in ['Qwen3-Embedding-0.6B-Q8_0.gguf','acestep-v15-turbo-Q4_K_M.gguf','vae-BF16.gguf']:
               print(hf_hub_download(repo_id=repo, filename=fn, local_dir='acestep.cpp/models'), flush=True)
           PY
 
-      - name: Generate three groove-first 133 BPM candidates
+      - name: Generate isolated modern source material
         run: |
           mkdir -p "$GITHUB_WORKSPACE/output"
           cd acestep.cpp
-          for SEED in 260841 260842 260843; do
-            cat > "request-${SEED}.json" <<JSON
-          {
-            "synth_model": "acestep-v15-turbo-Q4_K_M.gguf",
-            "caption": "Modern 2026 tech house club instrumental, exactly 133 BPM, groove-first and rhythm-first. Do NOT write a foreground melody. The bassline is the musical identity: a dirty elastic syncopated rolling bass motif with only a tiny pitch range, physical and addictive. Above it use only very short one-note or two-note percussive synth stabs, mostly rhythmic, never lyrical. Maximum two-note hook, repeated hypnotically with small timbral variation; no melodic journey, no arpeggio, no singing synth line, no emotional chord progression. Four-on-the-floor punchy dry club kick, tight clap, shuffled closed hats, selective open hat, ride lift, small organic percussion and micro fills. Piano exists only as a dark filtered ghost far behind, occasional offbeat chord texture, never a piano melody. Subtle French-touch saturation and filtered disco warmth but still hard modern tech house, not retro. Eight distinct roles can enter and leave: kick, clap, hats, percussion, bass, stab, ghost piano/chord texture, FX/ride. Use mute-and-return arrangement gestures, eighth-note silences before impacts, reverse textures, short noise lifts, fills, and drop contrast. Sexy, driving, minimal, expensive, warehouse/club ready. No vocals. No flute. No guitar. No synthwave. No cinematic pads. No supersaw. No trance. No EDM lead. No arpeggiator. No catchy pop melody. No old-school house piano riff. No tonal downlifter. No metallic-pot lead.",
-            "lyrics": "[Instrumental]",
-            "bpm": 133,
-            "duration": 24,
-            "keyscale": "F# minor",
-            "timesignature": "4",
-            "vocal_language": "en",
-            "inference_steps": 8,
-            "guidance_scale": 1.0,
-            "shift": 3.0,
-            "seed": ${SEED}
-          }
-          JSON
-            echo "=== GENERATING SEED ${SEED} ==="
-            ./build/ace-synth --models ./models --request "request-${SEED}.json" 2>&1 | tee "ace-synth-${SEED}.log"
-            OUT=$(find . -maxdepth 1 -type f -name "request-${SEED}*.mp3" | head -1)
-            if [ -z "$OUT" ]; then
-              OUT=$(find . -maxdepth 1 -type f -name '*.mp3' -printf '%T@ %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
-            fi
+          python3 - <<'PY'
+          import json
+          sources = [
+            ('DRUMS',261001,'Modern 2026 tech-house DRUM LOOP ONLY at exactly 133 BPM. Four-on-the-floor expensive dry punchy kick, tight clap, shuffled closed hats, selective open hat, tiny organic percussion, subtle swing, micro fills. Peak-time club groove. NO bass, NO synth, NO chords, NO melody, NO vocals, NO tonal instruments. Isolated rhythm-section stem, clean and mix-ready.'),
+            ('BASS_A',261002,'SOLO TECH-HOUSE BASSLINE ONLY at exactly 133 BPM in F# minor. Dirty elastic rolling bass groove, syncopated, physical, expensive modern 2026 sound design. Use essentially F# with only one nearby rhythmic pitch colour, maximum two pitches total. Hypnotic rhythm, short notes, strong sub plus textured mid-bass. NO drums, NO chords, NO lead, NO melody, NO vocals, NO pads. Isolated bass stem.'),
+            ('BASS_B',261003,'SOLO TECH-HOUSE BASSLINE ONLY at exactly 133 BPM in F# minor. Alternative drop bass rhythm: rubbery, rolling, punchy, syncopated and sparse, maximum two pitches total, mostly F#. Short notes with micro timbre changes, modern 2026 club sound. NO drums, NO chords, NO lead, NO melody, NO vocals. Isolated bass stem.'),
+            ('STABS',261004,'ISOLATED SHORT SYNTH STAB LOOP ONLY at exactly 133 BPM, F# minor, modern 2026 tech house with subtle French-touch warmth. One-note or two-note percussive chord stabs, 70-140 ms, rhythmic and syncopated, internally moving filter/transient texture, expensive and understated. NO bass, NO drums, NO arpeggio, NO lead melody, NO vocals, NO long notes, NO flute. Isolated stab stem.'),
+            ('TOPS',261005,'ISOLATED HIGH PERCUSSION AND TOP LOOP ONLY at exactly 133 BPM. Modern 2026 tech-house shuffled hats, shaker, ride fragments, crisp micro percussion and one-off fills, controlled metallic high-end energy, clean club mix. NO kick, NO bass, NO chords, NO melody, NO vocals. Isolated top-percussion stem.'),
+            ('PIANO_TEXTURE',261006,'ISOLATED BACKGROUND PIANO/RHODES TEXTURE ONLY at exactly 133 BPM in F# minor. Very filtered muted ghost chords, subtle French-touch warmth, sparse offbeat responses, dark-neutral and sexy, background texture not a melody. NO drums, NO bass, NO lead, NO arpeggio, NO catchy riff, NO vocals. Isolated harmonic texture stem.'),
+            ('FX',261007,'ISOLATED CLUB FX TEXTURE ONLY for 133 BPM modern tech house. Short reverse textures, noise lift, tiny granular glitches, breathy transitions, micro impacts and one-eighth-note pre-drop details. NO tonal melody, NO bass, NO drums groove, NO vocals, NO cinematic boom, NO tonal downlifter. Isolated FX stem.')
+          ]
+          for name,seed,caption in sources:
+              req={'synth_model':'acestep-v15-turbo-Q4_K_M.gguf','caption':caption,'lyrics':'[Instrumental]','bpm':133,'duration':9,'keyscale':'F# minor','timesignature':'4','vocal_language':'en','inference_steps':8,'guidance_scale':1.0,'shift':3.0,'seed':seed}
+              with open(f'request-{name}.json','w') as f: json.dump(req,f)
+          PY
+          for NAME in DRUMS BASS_A BASS_B STABS TOPS PIANO_TEXTURE FX; do
+            echo "=== SOURCE ${NAME} ==="
+            ./build/ace-synth --models ./models --request "request-${NAME}.json" 2>&1 | tee "${NAME}.log"
+            OUT=$(find . -maxdepth 1 -type f -name "request-${NAME}*.mp3" | head -1)
+            if [ -z "$OUT" ]; then OUT=$(find . -maxdepth 1 -type f -name '*.mp3' -printf '%T@ %p\n' | sort -nr | head -1 | cut -d' ' -f2-); fi
             test -n "$OUT"
-            cp -v "$OUT" "$GITHUB_WORKSPACE/output/GROOVE_133_SEED_${SEED}.mp3"
-            cp "request-${SEED}.json" "ace-synth-${SEED}.log" "$GITHUB_WORKSPACE/output/"
+            cp -v "$OUT" "$GITHUB_WORKSPACE/output/${NAME}.mp3"
           done
+          cp request-*.json "$GITHUB_WORKSPACE/output/"
+          ls -lh "$GITHUB_WORKSPACE/output"
 
-      - name: Upload generated audio
+      - name: Upload source material
         uses: actions/upload-artifact@v4
         with:
-          name: ace-step-133-groove-first
+          name: ace-step-isolated-material
           path: output/
           if-no-files-found: error
           retention-days: 1
