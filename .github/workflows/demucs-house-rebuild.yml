@@ -1,0 +1,52 @@
+name: Demucs House Rebuild
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  separate:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install audio tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg unzip
+          python3 -m pip install -U pip demucs
+
+      - name: Download previous ACE candidate artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -L -H "Authorization: Bearer $GH_TOKEN" \
+               -H "Accept: application/vnd.github+json" \
+               https://api.github.com/repos/you-labs-69/test_codex/actions/artifacts/9738955490/zip \
+               -o ace.zip
+          unzip -q ace.zip -d ace
+          find ace -maxdepth 2 -type f -print
+          CAND=$(find ace -type f -name '*260833*.mp3' | head -1)
+          if [ -z "$CAND" ]; then CAND=$(find ace -type f -name '*.mp3' | tail -1); fi
+          test -n "$CAND"
+          cp "$CAND" ACE_C.mp3
+
+      - name: Separate full stems with Demucs
+        run: |
+          python3 -m demucs -n htdemucs --out stems ACE_C.mp3
+          find stems -type f -name '*.wav' -print -exec ls -lh {} \;
+          mkdir -p output
+          find stems -type f -name '*.wav' -exec cp {} output/ \;
+          cp ACE_C.mp3 output/
+
+      - name: Upload separated stems
+        uses: actions/upload-artifact@v4
+        with:
+          name: demucs-ace-c-stems
+          path: output/
+          if-no-files-found: error
+          retention-days: 1
