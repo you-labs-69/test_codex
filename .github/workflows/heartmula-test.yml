@@ -24,6 +24,7 @@ jobs:
           git clone --depth 1 https://github.com/HeartMuLa/heartlib.git
           python -m pip install -U pip huggingface_hub
           python -m pip install -e ./heartlib
+          python -m pip install torchcodec
 
       - name: Download checkpoints
         run: |
@@ -41,8 +42,8 @@ jobs:
           df -h /
 
       - name: Generate 10 second CPU lazy-load test
-        continue-on-error: true
         run: |
+          set -o pipefail
           mkdir -p output
           cat > heartlib/assets/lyrics-test.txt <<'TXT'
           [Instrumental]
@@ -60,13 +61,14 @@ jobs:
             --mula_device=cpu --codec_device=cpu \
             --mula_dtype=bf16 --codec_dtype=fp32 \
             --lazy_load=true 2>&1 | tee output/heartmula.log
-          ls -lh output || true
+          test -s output/heartmula-test.mp3
+          ls -lh output
 
       - name: Upload result/log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: heartmula-runtime-test
+          name: heartmula-runtime-test-fixed
           path: output/
           if-no-files-found: warn
           retention-days: 1
